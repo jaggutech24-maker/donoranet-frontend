@@ -1,0 +1,557 @@
+================================================================================
+  DONORANET — FREE DEPLOYMENT GUIDE (STEP BY STEP)
+  Covers: Mapbox + MongoDB Atlas + Node.js Backend + Railway Deployment
+================================================================================
+
+
+════════════════════════════════════════════════════════════════════════════════
+STEP 1: REPLACE SIMULATED MAP WITH MAPBOX
+════════════════════════════════════════════════════════════════════════════════
+
+WHY MAPBOX?
+  - Free up to 50,000 map loads/month (no credit card needed to start)
+  - Much cheaper than Google Maps at scale
+  - Full real-time support, custom dark themes, route drawing
+
+─── 1A. Get Your Free Mapbox Token ──────────────────────────────────────────
+
+  1. Go to: https://account.mapbox.com/auth/signup/
+  2. Sign up with your email (free, no credit card)
+  3. After login, go to: https://account.mapbox.com/
+  4. Scroll down to "Access Tokens"
+  5. Copy your "Default public token" — it looks like:
+       pk.eyJ1IjoieW91cm5hbWUiLCJhIjoiY2x...
+  6. Keep this — you'll need it below
+
+─── 1B. Install Mapbox in Your React Project ─────────────────────────────────
+
+  Open terminal in your project folder and run:
+
+    npm install mapbox-gl react-map-gl
+
+  Then add this to your index.css (top of file):
+
+    @import 'mapbox-gl/dist/mapbox-gl.css';
+
+─── 1C. Create a .env File for Your Token ────────────────────────────────────
+
+  In your project root (donoranet-final/), create a file named:
+    .env
+
+  Add this line inside it:
+    VITE_MAPBOX_TOKEN=pk.eyJ1IjoieW91cm5hbWUiLCJhIjoiY2x...
+
+  (Replace with your actual token from Step 1A)
+
+  IMPORTANT: Add .env to your .gitignore so you never push it to GitHub:
+    echo ".env" >> .gitignore
+
+─── 1D. Replace RealtimeMapView.tsx with Mapbox Version ──────────────────────
+
+  Replace the contents of:
+    src/components/ui/RealtimeMapView.tsx
+
+  With this code:
+
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │ import Map, { Marker, Source, Layer } from 'react-map-gl';              │
+  │ import 'mapbox-gl/dist/mapbox-gl.css';                                  │
+  │ import { TrackedDonor } from '../../hooks/useSimulatedRealtime';        │
+  │                                                                         │
+  │ const TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;                        │
+  │                                                                         │
+  │ const STATUS_COLORS: Record<string,string> = {                          │
+  │   AVAILABLE: '#10b981', COMMITTED: '#3b82f6',                           │
+  │   BUSY: '#f59e0b',      OFFLINE: '#4b5563',                             │
+  │ };                                                                      │
+  │                                                                         │
+  │ export function RealtimeMapView({ donors, primaryDonorId,               │
+  │   onDonorClick, isEmergencyMode = false, searchRadius = 5 }) {          │
+  │                                                                         │
+  │   return (                                                              │
+  │     <Map                                                                │
+  │       mapboxAccessToken={TOKEN}                                         │
+  │       initialViewState={{ longitude: -73.9553, latitude: 40.7631,      │
+  │         zoom: 13 }}                                                     │
+  │       style={{ width: '100%', height: 500, borderRadius: 16 }}         │
+  │       mapStyle="mapbox://styles/mapbox/dark-v11"                       │
+  │     >                                                                   │
+  │       {/* Hospital Marker */}                                           │
+  │       <Marker longitude={-73.9553} latitude={40.7631}>                 │
+  │         <div style={{ fontSize: 28 }}>🏥</div>                         │
+  │       </Marker>                                                         │
+  │                                                                         │
+  │       {/* Donor Markers */}                                             │
+  │       {donors.map(donor => (                                            │
+  │         <Marker key={donor.id}                                          │
+  │           longitude={donor.location.lng}                               │
+  │           latitude={donor.location.lat}                                 │
+  │           onClick={() => onDonorClick?.(donor)}                         │
+  │         >                                                               │
+  │           <div style={{                                                  │
+  │             width: donor.id === primaryDonorId ? 24 : 18,              │
+  │             height: donor.id === primaryDonorId ? 24 : 18,             │
+  │             borderRadius: '50%',                                        │
+  │             background: STATUS_COLORS[donor.status] ?? '#6b7280',      │
+  │             border: '2px solid white',                                  │
+  │             cursor: 'pointer',                                          │
+  │             boxShadow: '0 0 8px rgba(0,0,0,0.5)',                      │
+  │           }} title={donor.name} />                                      │
+  │         </Marker>                                                       │
+  │       ))}                                                               │
+  │     </Map>                                                              │
+  │   );                                                                    │
+  │ }                                                                       │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+  This gives you a REAL dark map with actual streets.
+  Later you can add route lines (Directions API) and geofencing.
+
+─── 1E. Test It ─────────────────────────────────────────────────────────────
+
+  Run: npm run dev
+  Go to http://localhost:5173 → navigate to Live Map
+  You should see a real Mapbox dark map with donor dots!
+
+
+════════════════════════════════════════════════════════════════════════════════
+STEP 2: SET UP MONGODB ATLAS (FREE CLOUD DATABASE)
+════════════════════════════════════════════════════════════════════════════════
+
+─── 2A. Create Your Free Cluster ─────────────────────────────────────────────
+
+  1. Go to: https://cloud.mongodb.com
+  2. Click "Try Free" → sign up with Google or email
+  3. After login, click "Build a Database"
+  4. Choose: FREE (M0 Sandbox) — 512MB storage, no credit card
+  5. Cloud Provider: AWS | Region: Mumbai (ap-south-1) for India
+  6. Cluster Name: donoranet-cluster → Click "Create"
+  7. Wait 2-3 minutes for it to provision
+
+─── 2B. Create a Database User ──────────────────────────────────────────────
+
+  1. On the left sidebar: click "Database Access"
+  2. Click "Add New Database User"
+  3. Authentication: Username + Password
+  4. Username: donoranet-admin
+  5. Password: click "Autogenerate Secure Password" → COPY and SAVE it!
+  6. Privileges: "Atlas Admin" for now (restrict later in production)
+  7. Click "Add User"
+
+─── 2C. Allow Network Access ────────────────────────────────────────────────
+
+  1. On the left sidebar: click "Network Access"
+  2. Click "Add IP Address"
+  3. For development: click "Allow Access from Anywhere" (0.0.0.0/0)
+     (You'll restrict this to Railway's IP after deploy)
+  4. Click "Confirm"
+
+─── 2D. Get Your Connection String ──────────────────────────────────────────
+
+  1. Go to "Database" on left sidebar
+  2. Click "Connect" on your cluster
+  3. Choose "Connect your application"
+  4. Driver: Node.js | Version: 5.5 or later
+  5. Copy the connection string, it looks like:
+       mongodb+srv://donoranet-admin:<password>@donoranet-cluster.xxxxx.mongodb.net/
+  6. Replace <password> with the password you saved in Step 2B
+  7. Add your database name at the end:
+       mongodb+srv://donoranet-admin:YOURPASSWORD@donoranet-cluster.xxxxx.mongodb.net/donoranet
+
+  SAVE THIS STRING — you'll use it in Step 3 and Step 4.
+
+─── 2E. Collections to Create ───────────────────────────────────────────────
+
+  In Atlas UI → Browse Collections → Add Database → name: donoranet
+  Create these collections (empty for now):
+    - users
+    - emergencies
+    - donations
+    - chats
+    - notifications
+
+
+════════════════════════════════════════════════════════════════════════════════
+STEP 3: BUILD THE NODE.JS BACKEND (Auth API)
+════════════════════════════════════════════════════════════════════════════════
+
+─── 3A. Create Backend Folder ───────────────────────────────────────────────
+
+  Inside your project (donoranet-final/), create a folder:
+    mkdir server
+    cd server
+
+─── 3B. Initialize Node Project ─────────────────────────────────────────────
+
+  Run these commands inside the server/ folder:
+
+    npm init -y
+    npm install express mongoose bcryptjs jsonwebtoken dotenv cors
+    npm install --save-dev nodemon
+
+  Your server/package.json scripts section should be:
+    "scripts": {
+      "start": "node index.js",
+      "dev": "nodemon index.js"
+    }
+
+─── 3C. Create server/.env ──────────────────────────────────────────────────
+
+  Create file: server/.env
+  Add:
+
+    PORT=5000
+    MONGO_URI=mongodb+srv://donoranet-admin:YOURPASSWORD@donoranet-cluster.xxxxx.mongodb.net/donoranet
+    JWT_SECRET=donoranet_super_secret_key_change_this_in_production_2026
+
+─── 3D. Create the User Model ───────────────────────────────────────────────
+
+  Create file: server/models/User.js
+
+    const mongoose = require('mongoose');
+    const bcrypt = require('bcryptjs');
+
+    const userSchema = new mongoose.Schema({
+      name:         { type: String, required: true, trim: true },
+      email:        { type: String, required: true, unique: true, lowercase: true },
+      password:     { type: String, required: true, minlength: 6 },
+      role:         { type: String, enum: ['DONOR','HOSPITAL','ADMIN'], default: 'DONOR' },
+      bloodType:    { type: String, enum: ['A+','A-','B+','B-','AB+','AB-','O+','O-'] },
+      phone:        { type: String },
+      isVerified:   { type: Boolean, default: false },
+      location: {
+        lat:     Number,
+        lng:     Number,
+        address: String,
+        city:    String,
+      },
+      reliability: {
+        score:           { type: Number, default: 70 },
+        responseRate:    { type: Number, default: 0 },
+        completionRate:  { type: Number, default: 0 },
+        totalDonations:  { type: Number, default: 0 },
+      },
+      points:  { type: Number, default: 0 },
+      createdAt: { type: Date, default: Date.now },
+    }, { timestamps: true });
+
+    // Hash password before saving
+    userSchema.pre('save', async function(next) {
+      if (!this.isModified('password')) return next();
+      this.password = await bcrypt.hash(this.password, 12);
+      next();
+    });
+
+    // Compare password method
+    userSchema.methods.comparePassword = async function(candidate) {
+      return bcrypt.compare(candidate, this.password);
+    };
+
+    module.exports = mongoose.model('User', userSchema);
+
+─── 3E. Create Auth Routes ──────────────────────────────────────────────────
+
+  Create file: server/routes/auth.js
+
+    const express = require('express');
+    const jwt     = require('jsonwebtoken');
+    const User    = require('../models/User');
+    const router  = express.Router();
+
+    // ── REGISTER ──────────────────────────────────────────────────────────────
+    router.post('/register', async (req, res) => {
+      try {
+        const { name, email, password, role, bloodType, phone, city } = req.body;
+
+        const exists = await User.findOne({ email });
+        if (exists) return res.status(400).json({ error: 'Email already registered' });
+
+        const user = await User.create({
+          name, email, password, role: role || 'DONOR',
+          bloodType, phone,
+          location: { city },
+        });
+
+        const token = jwt.sign(
+          { id: user._id, role: user.role },
+          process.env.JWT_SECRET,
+          { expiresIn: '7d' }
+        );
+
+        res.status(201).json({
+          message: 'Account created successfully',
+          token,
+          user: { id: user._id, name: user.name, email: user.email, role: user.role }
+        });
+      } catch (err) {
+        res.status(500).json({ error: err.message });
+      }
+    });
+
+    // ── LOGIN ─────────────────────────────────────────────────────────────────
+    router.post('/login', async (req, res) => {
+      try {
+        const { email, password } = req.body;
+
+        const user = await User.findOne({ email });
+        if (!user) return res.status(401).json({ error: 'Invalid email or password' });
+
+        const match = await user.comparePassword(password);
+        if (!match) return res.status(401).json({ error: 'Invalid email or password' });
+
+        const token = jwt.sign(
+          { id: user._id, role: user.role },
+          process.env.JWT_SECRET,
+          { expiresIn: '7d' }
+        );
+
+        res.json({
+          message: 'Login successful',
+          token,
+          user: { id: user._id, name: user.name, email: user.email,
+                  role: user.role, bloodType: user.bloodType }
+        });
+      } catch (err) {
+        res.status(500).json({ error: err.message });
+      }
+    });
+
+    // ── GET PROFILE (protected) ───────────────────────────────────────────────
+    router.get('/me', async (req, res) => {
+      try {
+        const token = req.headers.authorization?.split(' ')[1];
+        if (!token) return res.status(401).json({ error: 'No token provided' });
+
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const user = await User.findById(decoded.id).select('-password');
+        if (!user) return res.status(404).json({ error: 'User not found' });
+
+        res.json(user);
+      } catch (err) {
+        res.status(401).json({ error: 'Invalid or expired token' });
+      }
+    });
+
+    module.exports = router;
+
+─── 3F. Create Main server/index.js ─────────────────────────────────────────
+
+    require('dotenv').config();
+    const express  = require('express');
+    const mongoose = require('mongoose');
+    const cors     = require('cors');
+    const authRoutes = require('./routes/auth');
+
+    const app  = express();
+    const PORT = process.env.PORT || 5000;
+
+    // Middleware
+    app.use(cors({ origin: '*' }));   // restrict this to your domain in production
+    app.use(express.json());
+
+    // Routes
+    app.use('/api/auth', authRoutes);
+
+    // Health check
+    app.get('/', (req, res) => res.json({ status: 'DonoraNet API running ✅' }));
+
+    // Connect to MongoDB then start server
+    mongoose.connect(process.env.MONGO_URI)
+      .then(() => {
+        console.log('✅ MongoDB connected');
+        app.listen(PORT, () => console.log(`✅ Server running on port ${PORT}`));
+      })
+      .catch(err => {
+        console.error('❌ MongoDB connection failed:', err.message);
+        process.exit(1);
+      });
+
+─── 3G. Test Locally ────────────────────────────────────────────────────────
+
+  In your server/ folder, run:
+    npm run dev
+
+  You should see:
+    ✅ MongoDB connected
+    ✅ Server running on port 5000
+
+  Test with curl or Postman:
+
+  REGISTER:
+    POST http://localhost:5000/api/auth/register
+    Body (JSON):
+    {
+      "name": "Test Donor",
+      "email": "test@gmail.com",
+      "password": "password123",
+      "role": "DONOR",
+      "bloodType": "O-",
+      "phone": "9999999999",
+      "city": "Hyderabad"
+    }
+
+  LOGIN:
+    POST http://localhost:5000/api/auth/login
+    Body (JSON):
+    {
+      "email": "test@gmail.com",
+      "password": "password123"
+    }
+
+  GET PROFILE:
+    GET http://localhost:5000/api/auth/me
+    Header: Authorization: Bearer <token_from_login_response>
+
+
+════════════════════════════════════════════════════════════════════════════════
+STEP 4: DEPLOY BACKEND TO RAILWAY (FREE TIER)
+════════════════════════════════════════════════════════════════════════════════
+
+─── 4A. Push Your Backend to GitHub ─────────────────────────────────────────
+
+  Railway deploys from GitHub. First push your server/ code:
+
+  Option A — If you have a GitHub account already:
+    1. Go to https://github.com/new
+    2. Create a new repo: donoranet-backend
+    3. Make it Private (your API keys are sensitive)
+    4. In your server/ folder, run:
+         git init
+         git add .
+         echo "node_modules" > .gitignore
+         echo ".env" >> .gitignore
+         git commit -m "Initial backend"
+         git branch -M main
+         git remote add origin https://github.com/YOURUSERNAME/donoranet-backend.git
+         git push -u origin main
+
+  Option B — If you don't have GitHub:
+    1. Sign up at https://github.com
+    2. Then follow Option A above
+
+  NOTE: DO NOT push your .env file. Your secrets stay local.
+        Railway will get them through environment variables (see Step 4C).
+
+─── 4B. Sign Up and Deploy on Railway ───────────────────────────────────────
+
+  1. Go to: https://railway.app
+  2. Click "Start a New Project"
+  3. Sign in with GitHub (same account you used above)
+  4. Click "Deploy from GitHub repo"
+  5. Select your donoranet-backend repo
+  6. Railway will auto-detect it's a Node.js project
+  7. Click "Deploy Now"
+
+  Railway will run: npm install && npm start
+  First deploy takes ~2 minutes.
+
+─── 4C. Add Environment Variables on Railway ────────────────────────────────
+
+  IMPORTANT: Your .env file was NOT pushed to GitHub.
+  You need to add your secrets in Railway's dashboard:
+
+  1. In Railway dashboard, click your project
+  2. Click "Variables" tab
+  3. Click "New Variable" and add each one:
+
+     Variable Name    │ Value
+     ─────────────────┼──────────────────────────────────────────────────────
+     MONGO_URI        │ mongodb+srv://donoranet-admin:PASS@cluster.xxxxx.net/donoranet
+     JWT_SECRET       │ donoranet_super_secret_key_change_this_in_production_2026
+     PORT             │ 5000
+
+  4. After adding all variables, Railway automatically redeploys
+
+─── 4D. Get Your Live API URL ───────────────────────────────────────────────
+
+  1. In Railway dashboard, click "Settings" tab
+  2. Scroll to "Domains"
+  3. Click "Generate Domain"
+  4. You'll get a URL like: https://donoranet-backend-production.up.railway.app
+
+  Test it in your browser:
+    https://donoranet-backend-production.up.railway.app/
+    You should see: {"status":"DonoraNet API running ✅"}
+
+  Test register via Postman or curl:
+    POST https://donoranet-backend-production.up.railway.app/api/auth/register
+
+─── 4E. Connect Your React Frontend to the Live Backend ─────────────────────
+
+  In your frontend project (donoranet-final/), open .env and add:
+
+    VITE_API_URL=https://donoranet-backend-production.up.railway.app
+
+  Then in any component that calls the API, use:
+
+    const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    // data.token = your JWT token
+
+─── 4F. Deploy Your React Frontend on Vercel (Free) ─────────────────────────
+
+  Your backend is live. Now put the frontend online too:
+
+  1. Go to: https://vercel.com
+  2. Sign in with GitHub
+  3. Click "Import Project"
+  4. Select your donoranet-final repo (push it to GitHub first if not done)
+  5. Framework Preset: Vite (auto-detected)
+  6. Add Environment Variable:
+       VITE_MAPBOX_TOKEN = pk.eyJ1Ijoixxxxxx...
+       VITE_API_URL      = https://donoranet-backend-production.up.railway.app
+  7. Click "Deploy"
+  8. Your app is live at: https://donoranet.vercel.app (or similar)
+
+─── 4G. Railway Free Tier Limits ────────────────────────────────────────────
+
+  Railway Hobby Plan (free):
+  - $5 FREE credit per month
+  - ~500 hours of runtime (enough for 1 always-on service)
+  - 1GB RAM, shared CPU
+  - Sufficient for: 0 to ~500 active users
+
+  When to upgrade:
+  - When your API starts timing out under load
+  - When you need more than 1 service (e.g., separate Socket.io server)
+  - Paid plan starts at $20/month for unlimited hours
+
+
+════════════════════════════════════════════════════════════════════════════════
+QUICK REFERENCE — YOUR FULL FREE STACK
+════════════════════════════════════════════════════════════════════════════════
+
+  Layer           │ Service              │ Cost       │ Limit
+  ────────────────┼──────────────────────┼────────────┼─────────────────────
+  Frontend        │ Vercel               │ FREE       │ 100GB bandwidth/mo
+  Backend API     │ Railway              │ FREE       │ $5 credit/month
+  Database        │ MongoDB Atlas M0     │ FREE       │ 512MB storage
+  Real-time Map   │ Mapbox               │ FREE       │ 50,000 loads/month
+  Push Notifs     │ OneSignal            │ FREE       │ 10,000 subscribers
+  Error Tracking  │ Sentry.io            │ FREE       │ 5,000 errors/month
+  Analytics       │ Vercel Analytics     │ FREE       │ Basic stats included
+
+  TOTAL MONTHLY COST AT MVP STAGE = ₹0
+
+
+════════════════════════════════════════════════════════════════════════════════
+WHAT TO DO AFTER ALL 4 STEPS ARE DONE
+════════════════════════════════════════════════════════════════════════════════
+
+  □ Add a Register/Login page in your React app (connect to your live API)
+  □ Store the JWT token in localStorage after login
+  □ Build the POST /api/emergency/create endpoint
+  □ Add Socket.io to your backend for real-time donor alerts
+  □ Add expo-location to a React Native app for real GPS tracking
+  □ Set up OneSignal for push notifications to donors
+  □ Test the full flow: hospital raises emergency → donor gets notification
+      → donor accepts → live tracking begins → donor arrives
+
+================================================================================
+  END OF FREE DEPLOYMENT GUIDE
+  DonoraNet — When Every Second Matters
+================================================================================
